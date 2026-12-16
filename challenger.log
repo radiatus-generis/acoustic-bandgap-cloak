@@ -1,0 +1,32 @@
+=== Optimizing easy_n18_mono_k16 (N=18, restarts=32) ===
+  [init] baseline eta = 1.1076792294
+  [restart 1/32 | 42.2s] new best eta = 0.4445285764 (min_pair=0.320000)
+  [restart 2/32 | 94.1s] new best eta = 0.3236961536 (min_pair=0.320000)
+  ... completed 8/32 restarts (437.0s)
+  ... completed 16/32 restarts (965.7s)
+  [restart 19/32 | 1141.1s] new best eta = 0.3194266704 (min_pair=0.320000)
+  ... completed 24/32 restarts (1428.1s)
+  ... completed 32/32 restarts (1934.9s)
+=== Optimizing medium_n28_wideangle_k18 (N=28, restarts=32) ===
+  [init] baseline eta = 1.2816105526
+  [restart 1/32 | 209.2s] new best eta = 0.4554838155 (min_pair=0.300000)
+  [restart 4/32 | 831.2s] new best eta = 0.4546345488 (min_pair=0.300000)
+  ... completed 8/32 restarts (1817.4s)
+  ... completed 16/32 restarts (3450.6s)
+  [restart 17/32 | 3640.9s] new best eta = 0.4537000089 (min_pair=0.300000)
+  ... completed 24/32 restarts (10503.1s)
+  ... completed 32/32 restarts (12158.5s)
+=== Optimizing hard_n36_broadband_k18_22 (N=36, restarts=32) ===
+  [init] baseline eta = 1.2659866525
+  [restart 1/32 | 1506.5s] new best eta = 0.5900171610 (min_pair=0.280000)
+  [restart 3/32 | 5057.9s] new best eta = 0.5733086598 (min_pair=0.280000)
+  ... completed 8/32 restarts (12360.0s)
+  [restart 9/32 | 13820.7s] new best eta = 0.5649096545 (min_pair=0.280000)
+  ... completed 16/32 restarts (24347.5s)
+  [restart 18/32 | 28789.5s] new best eta = 0.5636987684 (min_pair=0.280000)
+  [restart 24/32 | 51576.5s] new best eta = 0.5432115747 (min_pair=0.280000)
+  ... completed 24/32 restarts (51576.5s)
+  [restart 31/32 | 75125.0s] new best eta = 0.5397009841 (min_pair=0.280000)
+  [restart 32/32 | 78795.8s] new best eta = 0.5247924963 (min_pair=0.280000)
+  ... completed 32/32 restarts (78795.8s)
+=== Done ===

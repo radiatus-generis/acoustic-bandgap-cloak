@@ -1,7 +1,7 @@
 {
   "benchmark_id": "acoustic-bandgap-cloak-v1",
   "solver_name": "concentric-ring-baseline",
-  "attribution": "Demetrio Belenky | Independent researcher | | radiatus-generis | solver",
+  "attribution": "Demetrio Belenky | Independent researcher | radiatus-generis | solver",
   "solutions": {
     "easy_n18_mono_k16": {
       "coordinates": [
@@ -78,7 +78,7 @@
           -0.7823710778574688
         ]
       ],
-      "reported_eta": 1.1076792293628581,
+      "reported_eta": 1.1076792293628586,
       "metrics": {
         "min_radius": 1.6624999999999999,
         "max_radius": 2.2875000000000005,
@@ -200,7 +200,7 @@
           -0.5507393115418787
         ]
       ],
-      "reported_eta": 1.2816105525983523,
+      "reported_eta": 1.2816064349479777,
       "metrics": {
         "min_radius": 1.725,
         "max_radius": 2.475,
@@ -354,7 +354,7 @@
           -0.4623382730382045
         ]
       ],
-      "reported_eta": 1.2659866524818468,
+      "reported_eta": 1.2659866524818473,
       "metrics": {
         "min_radius": 1.7874999999999999,
         "max_radius": 2.6625000000000005,

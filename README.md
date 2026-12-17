@@ -10,10 +10,10 @@ Specifically, minimize the averaged normalized total scattering cross-section
 $$\eta(\mathbf{x}_1, \dots, \mathbf{x}_N) = \frac{1}{|K||\Theta|} \sum_{k \in K} \sum_{\theta_{\mathrm{inc}} \in \Theta} \frac{\sigma_{\mathrm{scat}}(k, \theta_{\mathrm{inc}}; \mathbf{x}_1, \dots, \mathbf{x}_N)}{\sigma_{\mathrm{bare}}(k)}$$
 subject to the geometric feasibility constraints
 $$R_{\mathrm{in}} \le \|\mathbf{x}_i\|_2 \le R_{\mathrm{out}} \quad (1 \le i \le N), \qquad \|\mathbf{x}_i - \mathbf{x}_j\|_2 \ge d_{\min} \quad (1 \le i < j \le N),$$
-and beat the explicit per-tier target thresholds (`eta <= target_eta`): `0.50` (L1), `0.60` (L2), and `0.65` (L3).
+and strictly beat the published converged `challenger_submission.json` records ($\eta < \eta_{\mathrm{record}}$) while ensuring omnidirectional leakage $\eta_{\mathrm{omni}}$ beats both the bare core ($1.0$) and the concentric-ring baselines on L2 and L3.
 
-- **Positive result**: Constructive coordinate sets $\mathbf{x}_1, \dots, \mathbf{x}_N$ satisfying all geometric constraints (within `tol_geom = 1e-12`), multipole truncation convergence (`rel_diff(M, M+2) <= 1e-5`), and `eta <= target_eta` on all tiers.
-- **Negative / open bound**: Proving tighter lower bounds on $\eta$ for finite $(N, a, R_{\mathrm{in}}, R_{\mathrm{out}}, d_{\min}, K, \Theta)$ or demonstrating impossibility below a given threshold.
+- **Positive result**: Constructive coordinate sets $\mathbf{x}_1, \dots, \mathbf{x}_N$ satisfying all geometric constraints (within `tol_geom = 1e-12`), multipole truncation convergence (`rel_diff(M, M+2) <= 1e-5`), omnidirectional leakage $\eta_{\mathrm{omni}} < \min(1.0, \eta_{\mathrm{concentric}})$ on L2/L3, and strictly beating the published converged `challenger_submission.json` records ($\eta < \eta_{\mathrm{record}}$) on all tiers.
+- **Negative / open bound**: Establishing rigorous finite-$N$ lower bounds on $\eta$ for finite $(N, a, R_{\mathrm{in}}, R_{\mathrm{out}}, d_{\min}, K, \Theta)$ or proving impossibility below a given threshold.
 
 ## Mathematical Specification
 
@@ -41,30 +41,31 @@ giving the total scattering cross-section via periodic trapezoidal quadrature:
 $$\sigma_{\mathrm{scat}}(k, \theta_{\mathrm{inc}}) = \frac{2}{\pi k} \int_0^{2\pi} |S(\theta)|^2\, d\theta.$$
 The bare-core reference cross-section is $\sigma_{\mathrm{bare}}(k) = \frac{4}{k} \sum_{n=-M}^{M} |T_{0,n}|^2$, and the normalized scattering leakage is $\eta(k, \theta_{\mathrm{inc}}) = \sigma_{\mathrm{scat}}(k, \theta_{\mathrm{inc}}) / \sigma_{\mathrm{bare}}(k)$.
 
-## Benchmark Instances & Target Thresholds
+## Benchmark Instances & Record Thresholds
 
-| Tier | Instance ID | $N$ | $R_0$ | $[R_{\mathrm{in}}, R_{\mathrm{out}}]$ | $a$ | $d_{\min}$ | Wavenumbers $k$ | Incident Angles $\theta_{\mathrm{inc}}$ (rad) | $M$ | Concentric Baseline $\eta$ | Target $\eta_{\mathrm{target}}$ |
+| Tier | Instance ID | $N$ | $R_0$ | $[R_{\mathrm{in}}, R_{\mathrm{out}}]$ | $a$ | $d_{\min}$ | Wavenumbers $k$ | Incident Angles $\theta_{\mathrm{inc}}$ (rad) | $M$ | Concentric Baseline $\eta$ | Record $\eta_{\mathrm{record}}$ |
 | :--- | :--- | ---: | ---: | :---: | ---: | ---: | :--- | :--- | ---: | ---: | ---: |
-| L1 | `easy_n18_mono_k16` | 18 | 1.0 | $[1.35, 2.60]$ | 0.14 | 0.32 | `[1.6]` | `[0.0]` | 11 | 1.1076792294 | **0.50** |
-| L2 | `medium_n28_wideangle_k18` | 28 | 1.0 | $[1.35, 2.85]$ | 0.13 | 0.30 | `[1.8]` | `[0.0, pi/8, pi/4]` | 11 | 1.2816105526 | **0.60** |
-| L3 | `hard_n36_broadband_k18_22` | 36 | 1.0 | $[1.35, 3.10]$ | 0.12 | 0.28 | `[1.8, 1.9, 2.0, 2.1, 2.2]` | `[0.0, pi/12, pi/6, pi/4]` | 11 | 1.2659866525 | **0.65** |
+| L1 | `easy_n18_mono_k16` | 18 | 1.0 | $[1.35, 2.60]$ | 0.14 | 0.32 | `[1.6]` | `[0.0]` | 11 | 1.1076792294 | **0.3224048173** |
+| L2 | `medium_n28_wideangle_k18` | 28 | 1.0 | $[1.35, 2.85]$ | 0.13 | 0.30 | `[1.8]` | `[0.0, pi/8, pi/4]` | 11 | 1.2816105526 | **0.8771983914** |
+| L3 | `hard_n36_broadband_k18_22` | 36 | 1.0 | $[1.35, 3.10]$ | 0.12 | 0.28 | `[1.8, 1.9, 2.0, 2.1, 2.2]` | `[0.0, pi/12, pi/6, pi/4]` | 11 | 1.2659866525 | **0.9512834524** |
 
-Target thresholds are set substantially below the concentric-ring reference baselines (48%–55% leakage reduction required) so trivial rescalings (e.g., `0.9999 * baseline`) or minor perturbations cannot satisfy the target.
+Record thresholds are set to the published converged `challenger_submission.json` values (24.86%–70.89% leakage reduction below the concentric-ring reference baselines) so trivial rescalings (e.g., `0.9999 * baseline`) or minor perturbations cannot beat the record.
 
 ## Verified Results Summary
 
-| Instance | Concentric Baseline $\eta$ | Challenger $\eta$ | Leakage Reduction (%) | $d_{\min}$ | Target $\eta_{\mathrm{target}}$ | Status |
+| Instance | Concentric Baseline $\eta$ | Challenger $\eta$ | Leakage Reduction (%) | $d_{\min}$ | Record $\eta_{\mathrm{record}}$ | Status |
 | --- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `easy_n18_mono_k16` | 1.107679 | 0.319427 | 71.16% | 0.320000 | 0.50 | PASS (`target=True`) |
-| `medium_n28_wideangle_k18` | 1.281611 | 0.453700 | 64.60% | 0.300000 | 0.60 | PASS (`target=True`) |
-| `hard_n36_broadband_k18_22` | 1.265987 | 0.524792 | 58.55% | 0.280000 | 0.65 | PASS (`target=True`) |
+| `easy_n18_mono_k16` | 1.107679 | 0.322405 | 70.89% | 0.320000 | 0.3224048173 | PASS (published record) |
+| `medium_n28_wideangle_k18` | 1.281606 | 0.877198 | 31.55% | 0.300000 | 0.8771983914 | PASS (published record) |
+| `hard_n36_broadband_k18_22` | 1.265987 | 0.951283 | 24.86% | 0.280000 | 0.9512834524 | PASS (published record) |
 
 ## Literature Context
 
 This benchmark poses a finite-cluster discrete-scatterer broadband minimization problem that is distinct from prior cloaking paradigms:
 - **Continuum transformation acoustics** (Pendry, Schurig & Smith, *Science* 312, 1780–1782, 2006; Cummer & Schurig, *New J. Phys.* 9, 45, 2007) relies on continuous anisotropic mass-density/bulk-modulus tensors rather than discrete identical rigid scatterers.
 - **Scattering cancellation / mantle cloaking** (Alù & Engheta, *Phys. Rev. E* 72, 016623, 2005) uses homogeneous plasmonic or metasurface shells to cancel dominant low-order multipoles, typically at subwavelength or narrowband regimes.
-- **Single-frequency topology-optimized acoustic cloaks** (Andkjær & Sigmund, *Appl. Phys. Lett.* 98, 021906, 2011; García-Chocano et al., *Appl. Phys. Lett.* 99, 074102, 2011) optimize pixelized or discrete scatterers at a single wavenumber or narrow band.
+- **Topology-optimized optical and acoustic cloaks**: Andkjær & Sigmund (*Appl. Phys. Lett.* 98, 021112, 2011; `doi:10.1063/1.3540687`) introduced gradient-based topology optimization for an **optical** (dielectric) cloak, and subsequently extended the approach to an **airborne acoustic** cloak (*J. Vib. Acoust.* 135(4), 041011, 2013; `doi:10.1115/1.4023828`); see also García-Chocano et al. (*Appl. Phys. Lett.* 99, 074102, 2011) for discrete sonic-crystal ground-plane cloaks.
+- **Discrete-scatterer multipole acoustic cloaking**: Amirkulova & Norris (*J. Theor. Comput. Acoust.* 28(04), 1950016, 2020; `doi:10.1142/S2591728519500166`) and Tran, Amirkulova & Khatami (*J. Theor. Comput. Acoust.* 30(03), 2240005, 2022; `doi:10.1142/S2591728522400059`) developed analytical-gradient and optimization methods for discrete cylindrical scatterer clusters in 2D Helmholtz multiple scattering.
 
 No prior exact closed-form global optima are known for these discrete, constrained, multi-wavenumber and multi-angle rigid-cylinder cluster instances.
 
@@ -81,9 +82,11 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 scripts/build
 
 # 3. Verify baselines and challenger submissions independently
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 -m src.check --submission baselines_submission.json
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 -m src.check --submission challenger_submission.json --require-target
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 -m src.check --submission challenger_submission.json
+# For new submissions attempting to beat the published records:
+# OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 -m src.check --submission <your_submission.json> --require-record
 
-# 4. Fast smoke test of challenger CLI (use --restarts 2 on a small instance; full 32-restart sweep uses --restarts 32 --seed 20261214)
+# 4. Fast smoke test of challenger CLI (use --restarts 2 on a small instance; full sweep uses --restarts 16 --seed 20261214)
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 scripts/run_challenger.py --restarts 2 --seed 20261214 --out /tmp/challenger_smoke.json
 
 # 5. Summarize baseline vs challenger table

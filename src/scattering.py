@@ -5,6 +5,7 @@ for sound-hard (Neumann) cylinders (vectorized pair assembly).
 from __future__ import annotations
 
 import numpy as np
+from scipy.linalg import lu_factor, lu_solve
 from scipy.special import hankel1, h1vp, jvp
 
 
@@ -147,23 +148,55 @@ def scattering_cross_section(
 
 def evaluate_eta(coords: np.ndarray, instance: dict, M_override: int | None = None) -> float:
     """Compute frequency- and angle-averaged normalized scattering leakage eta."""
+    coords = np.asarray(coords, dtype=np.float64)
     M = int(M_override if M_override is not None else instance["multipole_order_M"])
     R_0 = float(instance["R_0"])
     a = float(instance["a"])
-    wavenumbers = instance["wavenumbers"]
-    angles = instance["incident_angles_rad"]
+    wavenumbers = [float(k) for k in instance["wavenumbers"]]
+    angles = np.asarray(instance["incident_angles_rad"], dtype=np.float64)
+    n_ang = len(angles)
+
+    N = coords.shape[0]
+    num_cyl = N + 1
+    num_orders = 2 * M + 1
+    dim = num_cyl * num_orders
+    orders = np.arange(-M, M + 1, dtype=int)
+    d_hats = np.column_stack([np.cos(angles), np.sin(angles)])
+    i_pow = ((1j) ** orders)[:, None] * np.exp(-1j * orders[:, None] * angles[None, :])
 
     total_ratio = 0.0
-    count = 0
     for k in wavenumbers:
-        k = float(k)
         sig_bare = bare_cylinder_sigma(k, R_0, M)
-        for theta_inc in angles:
-            theta_inc = float(theta_inc)
-            A_tilde, b_tilde, all_centers, s = assemble_scaled_system(coords, k, R_0, a, theta_inc, M)
-            c_tilde = np.linalg.solve(A_tilde, b_tilde)
-            c = s * c_tilde
-            sig_cloaked = scattering_cross_section(c, all_centers, k, M)
-            total_ratio += sig_cloaked / sig_bare
-            count += 1
-    return float(total_ratio / count)
+        A_tilde, _, all_centers, s_flat = _assemble_system_impl(
+            coords, k, R_0, a, float(angles[0]), M, scaled=True
+        )
+        lu, piv = lu_factor(A_tilde, check_finite=False)
+
+        T_core = mie_t_diag(k, R_0, M)
+        T_cloak = mie_t_diag(k, a, M)
+        T_all = np.vstack([T_core[None, :], np.repeat(T_cloak[None, :], N, axis=0)])
+        s = diagonal_scale(T_all)
+        T_over_s = T_all / s
+        phase_center = np.exp(1j * k * (all_centers @ d_hats.T))
+        B_tilde = (T_over_s[:, :, None] * phase_center[:, None, :] * i_pow[None, :, :]).reshape(dim, n_ang)
+
+        C_tilde = lu_solve((lu, piv), B_tilde, trans=0, check_finite=False)
+        C = s_flat[:, None] * C_tilde
+
+        max_r = float(np.max(np.linalg.norm(all_centers, axis=1)))
+        n_quad = max(256, int(2 ** np.ceil(np.log2(max(64, 16 * (k * max_r + M + 4))))))
+        theta = np.linspace(0.0, 2.0 * np.pi, n_quad, endpoint=False)
+        ux = np.cos(theta)
+        uy = np.sin(theta)
+        phase_m = ((-1j) ** orders)[:, None] * np.exp(1j * orders[:, None] * theta[None, :])
+        proj = all_centers[:, 0:1] * ux[None, :] + all_centers[:, 1:2] * uy[None, :]
+        spatial_phase = np.exp(-1j * k * proj)
+
+        C_mat = C.reshape(num_cyl, num_orders, n_ang)
+        local_pat = np.matmul(C_mat.transpose(0, 2, 1), phase_m)
+        far_sum = np.sum(local_pat * spatial_phase[:, None, :], axis=0)
+        quad_w = (2.0 * np.pi / n_quad) * (2.0 / (np.pi * k))
+        sigmas = quad_w * np.sum(np.abs(far_sum) ** 2, axis=1)
+        total_ratio += float(np.sum(sigmas)) / sig_bare
+
+    return float(total_ratio / (len(wavenumbers) * n_ang))

@@ -100,7 +100,7 @@ def main() -> None:
     out_doc = {
         "benchmark_id": inst_doc["benchmark_id"],
         "solver_name": "concentric-ring-baseline",
-        "attribution": "Demetrio Belenky | Independent researcher | | radiatus-generis | solver",
+        "attribution": "Demetrio Belenky | Independent researcher | radiatus-generis | solver",
         "solutions": solutions,
     }
     args.out.write_text(json.dumps(out_doc, indent=2) + "\n", encoding="utf-8")

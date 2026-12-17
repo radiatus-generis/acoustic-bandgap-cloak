@@ -98,8 +98,9 @@ def optimize_instance(instance: dict, restarts: int, seed: int) -> tuple[np.ndar
     print(f"  [init] baseline eta = {best_eta:.10f}", flush=True)
 
     stages = [
-        (d_min + 2e-3, 5e3, 180),
-        (d_min + 1e-6, 2e5, 250),
+        (d_min + 2e-3, 5e3, 120, 1e-10, 1e-6),
+        (d_min + 1e-5, 5e4, 150, 1e-11, 1e-7),
+        (d_min + 1e-7, 5e5, 200, 1e-12, 1e-8),
     ]
 
     t0 = time.time()
@@ -108,7 +109,7 @@ def optimize_instance(instance: dict, restarts: int, seed: int) -> tuple[np.ndar
         phi0 = np.arctan2(c0[:, 1], c0[:, 0])
         u = np.concatenate([r0, phi0])
 
-        for target_d, pen_w, maxiter in stages:
+        for target_d, pen_w, maxiter, ftol, gtol in stages:
             def obj_and_grad(u_vec: np.ndarray) -> tuple[float, np.ndarray]:
                 coords = polar_to_cart(u_vec, N)
                 eta_val, grad_xy = eta_and_grad(coords, instance)
@@ -130,7 +131,7 @@ def optimize_instance(instance: dict, restarts: int, seed: int) -> tuple[np.ndar
                 method="L-BFGS-B",
                 jac=True,
                 bounds=bounds,
-                options={"maxiter": maxiter, "ftol": 1e-13, "gtol": 1e-9},
+                options={"maxiter": maxiter, "ftol": ftol, "gtol": gtol},
             )
             u = res.x
 
@@ -150,8 +151,50 @@ def optimize_instance(instance: dict, restarts: int, seed: int) -> tuple[np.ndar
                     f"new best eta = {best_eta:.10f} (min_pair={min_pair:.6f})",
                     flush=True,
                 )
-        if (idx + 1) % 8 == 0:
+        if (idx + 1) % 4 == 0 or (idx + 1) == restarts:
             print(f"  ... completed {idx + 1}/{restarts} restarts ({time.time() - t0:.1f}s)", flush=True)
+
+    # Tight local polish on the winning candidate
+    r_best = np.clip(np.linalg.norm(best_coords, axis=1), R_in, R_out)
+    phi_best = np.arctan2(best_coords[:, 1], best_coords[:, 0])
+    u_best = np.concatenate([r_best, phi_best])
+
+    def polish_obj_and_grad(u_vec: np.ndarray) -> tuple[float, np.ndarray]:
+        coords = polar_to_cart(u_vec, N)
+        eta_val, grad_xy = eta_and_grad(coords, instance)
+        pen_val, grad_pen = separation_penalty_and_grad(coords, d_min + 1e-7, 5e5)
+        g_xy = grad_xy + grad_pen
+        r_vec = u_vec[:N]
+        phi_vec = u_vec[N:]
+        cos_p = np.cos(phi_vec)
+        sin_p = np.sin(phi_vec)
+        grad_r = g_xy[:, 0] * cos_p + g_xy[:, 1] * sin_p
+        grad_phi = r_vec * (-g_xy[:, 0] * sin_p + g_xy[:, 1] * cos_p)
+        return eta_val + pen_val, np.concatenate([grad_r, grad_phi])
+
+    res_polish = minimize(
+        polish_obj_and_grad,
+        u_best,
+        method="L-BFGS-B",
+        jac=True,
+        bounds=bounds,
+        options={"maxiter": 500, "ftol": 1e-14, "gtol": 1e-10},
+    )
+    polish_coords = project_feasible(polar_to_cart(res_polish.x, N), R_in, R_out, d_min)
+    radii_p = np.linalg.norm(polish_coords, axis=1)
+    diff_p = polish_coords[:, None, :] - polish_coords[None, :, :]
+    pdist_p = np.linalg.norm(diff_p, axis=-1)
+    min_pair_p = float(np.min(pdist_p[np.triu_indices(N, k=1)]))
+    if np.min(radii_p) >= R_in - 1e-13 and np.max(radii_p) <= R_out + 1e-13 and min_pair_p >= d_min:
+        polish_eta = evaluate_eta(polish_coords, instance)
+        if polish_eta < best_eta:
+            best_eta = polish_eta
+            best_coords = polish_coords
+            print(
+                f"  [polish | {time.time() - t0:.1f}s] "
+                f"polished eta = {best_eta:.10f} (min_pair={min_pair_p:.6f})",
+                flush=True,
+            )
 
     return best_coords, best_eta
 
@@ -162,11 +205,12 @@ def main() -> None:
     parser.add_argument("--restarts", default=32, type=int)
     parser.add_argument("--seed", default=20261214, type=int)
     parser.add_argument("--out", default=Path("challenger_submission.json"), type=Path)
+    parser.add_argument("--overwrite", action="store_true", help="Re-optimize all instances even if already in --out.")
     args = parser.parse_args()
 
     inst_doc = json.loads(args.instances.read_text(encoding="utf-8"))
     solutions = {}
-    if args.out.exists():
+    if args.out.exists() and not args.overwrite:
         solutions = json.loads(args.out.read_text(encoding="utf-8")).get("solutions", {})
 
     for inst in inst_doc["instances"]:

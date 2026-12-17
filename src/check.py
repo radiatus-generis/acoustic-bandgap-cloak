@@ -61,18 +61,26 @@ def check_instance(coords_list: list, reported_eta: float, instance: dict, toler
             f"Reported eta={rep_eta:.15f} disagrees with verified eta={eta_M:.15f} (rel={rep_rel_diff:.3e})"
         )
 
-    target_eta = instance.get("target_eta", instance.get("eta_target"))
-    meets_target = None if target_eta is None else bool(eta_M <= float(target_eta))
+    angles = instance["incident_angles_rad"]
+    eta_omni = None
+    if len(angles) > 1:
+        omni_inst = dict(instance)
+        omni_inst["incident_angles_rad"] = np.linspace(0.0, 2.0 * np.pi, 32, endpoint=False).tolist()
+        eta_omni = evaluate_eta(coords, omni_inst, M_override=M)
+
+    record_eta = instance.get("record_eta", instance.get("target_eta", instance.get("eta_target")))
+    beats_record = None if record_eta is None else bool(eta_M < float(record_eta))
 
     return {
         "valid": True,
         "verified_eta": eta_M,
         "eta_M_plus_2": eta_M2,
+        "eta_omni": eta_omni,
         "multipole_rel_diff": conv_rel_diff,
         "min_radius": min_r,
         "max_radius": max_r,
         "min_pair_dist": min_pair,
-        "meets_target": meets_target,
+        "beats_record": beats_record,
     }
 
 
@@ -81,9 +89,9 @@ def main() -> int:
     parser.add_argument("--submission", required=True, type=Path)
     parser.add_argument("--instances", default=Path("instances.json"), type=Path)
     parser.add_argument(
-        "--require-target",
+        "--require-record",
         action="store_true",
-        help="Fail if any instance does not meet target_eta.",
+        help="Fail if any instance does not strictly beat record_eta (and eta_omni < 1.0 on multi-angle tiers).",
     )
     args = parser.parse_args()
 
@@ -107,18 +115,28 @@ def main() -> int:
         sol = solutions[inst_id]
         try:
             res = check_instance(sol["coordinates"], sol["reported_eta"], inst, tolerances)
+            omni_str = f" | omni={res['eta_omni']:.10f}" if res["eta_omni"] is not None else ""
             print(
-                f"[{inst_id}] PASS | eta={res['verified_eta']:.10f} | "
+                f"[{inst_id}] PASS | eta={res['verified_eta']:.10f}{omni_str} | "
                 f"d_min={res['min_pair_dist']:.6f} | conv={res['multipole_rel_diff']:.2e} | "
-                f"target={res['meets_target']}"
+                f"beats_record={res['beats_record']}"
             )
-            if args.require_target and res["meets_target"] is False:
-                print(
-                    f"[{inst_id}] FAIL | verified eta={res['verified_eta']:.10f} > "
-                    f"target_eta={inst.get('target_eta')}",
-                    file=sys.stderr,
-                )
-                all_ok = False
+            if args.require_record:
+                if res["beats_record"] is not True:
+                    print(
+                        f"[{inst_id}] FAIL | verified eta={res['verified_eta']:.10f} >= "
+                        f"record_eta={inst.get('record_eta')}",
+                        file=sys.stderr,
+                    )
+                    all_ok = False
+                if res["eta_omni"] is not None:
+                    base_eta = inst.get("baseline_concentric_eta")
+                    if res["eta_omni"] >= 1.0 or (base_eta is not None and res["eta_omni"] >= float(base_eta)):
+                        print(
+                            f"[{inst_id}] FAIL | eta_omni={res['eta_omni']:.10f} must beat 1.0 and baseline={base_eta}",
+                            file=sys.stderr,
+                        )
+                        all_ok = False
         except Exception as exc:
             print(f"[{inst_id}] FAIL | {exc}", file=sys.stderr)
             all_ok = False

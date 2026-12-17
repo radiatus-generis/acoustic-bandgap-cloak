@@ -5,6 +5,7 @@ Graf-addition multipole scattering, with built-in finite-difference self-test.
 from __future__ import annotations
 
 import numpy as np
+from scipy.linalg import lu_factor, lu_solve
 from scipy.special import hankel1, h1vp
 
 from src.scattering import bare_cylinder_sigma, diagonal_scale, mie_t_diag
@@ -18,7 +19,8 @@ def eta_and_grad(coords: np.ndarray, instance: dict) -> tuple[float, np.ndarray]
     R_0 = float(instance["R_0"])
     a = float(instance["a"])
     wavenumbers = [float(k) for k in instance["wavenumbers"]]
-    angles = [float(th) for th in instance["incident_angles_rad"]]
+    angles = np.asarray(instance["incident_angles_rad"], dtype=np.float64)
+    n_ang = len(angles)
 
     num_cyl = N + 1
     num_orders = 2 * M + 1
@@ -26,7 +28,7 @@ def eta_and_grad(coords: np.ndarray, instance: dict) -> tuple[float, np.ndarray]
     orders = np.arange(-M, M + 1, dtype=int)
     nu_idx = (orders[None, :] - orders[:, None]) + 2 * M
     nu_vals = np.arange(-2 * M, 2 * M + 1, dtype=int)
-    weight = 1.0 / (len(wavenumbers) * len(angles))
+    weight = 1.0 / (len(wavenumbers) * n_ang)
 
     all_centers = np.vstack([np.zeros((1, 2), dtype=np.float64), coords])
     dx = all_centers[:, 0:1] - all_centers[None, :, 0]
@@ -45,6 +47,9 @@ def eta_and_grad(coords: np.ndarray, instance: dict) -> tuple[float, np.ndarray]
     max_r = float(np.max(np.linalg.norm(all_centers, axis=1)))
     total_eta = 0.0
     grad_total = np.zeros((N, 2), dtype=np.float64)
+
+    d_hats = np.column_stack([np.cos(angles), np.sin(angles)])
+    i_pow = ((1j) ** orders)[:, None] * np.exp(-1j * orders[:, None] * angles[None, :])
 
     for k in wavenumbers:
         sig_bare = bare_cylinder_sigma(k, R_0, M)
@@ -65,7 +70,7 @@ def eta_and_grad(coords: np.ndarray, instance: dict) -> tuple[float, np.ndarray]
         A_blocks[j_idx, l_idx] = -T_over_s_j * G_off * s_l
         A_tilde = A_blocks.transpose(0, 2, 1, 3).reshape(dim, dim)
         A_tilde[np.arange(dim), np.arange(dim)] += 1.0
-        AH_tilde = A_tilde.conj().T
+        lu, piv = lu_factor(A_tilde, check_finite=False)
 
         dg_dx_vals = k * hp_raw * c_phi - (1j * nu_vals[None, :] * inv_r) * h_raw * s_phi
         dg_dy_vals = k * hp_raw * s_phi + (1j * nu_vals[None, :] * inv_r) * h_raw * c_phi
@@ -82,53 +87,51 @@ def eta_and_grad(coords: np.ndarray, instance: dict) -> tuple[float, np.ndarray]
         spatial_phase = np.exp(-1j * k * proj)
         scale = weight / sig_bare
 
-        for theta_inc in angles:
-            d_hat = np.array([np.cos(theta_inc), np.sin(theta_inc)], dtype=np.float64)
-            phase_center = np.exp(1j * k * (all_centers @ d_hat))
-            i_pow = (1j) ** orders * np.exp(-1j * orders * theta_inc)
-            b_tilde = (T_over_s * phase_center[:, None] * i_pow[None, :]).reshape(dim)
+        phase_center = np.exp(1j * k * (all_centers @ d_hats.T))
+        B_tilde = (T_over_s[:, :, None] * phase_center[:, None, :] * i_pow[None, :, :]).reshape(dim, n_ang)
 
-            c_tilde = np.linalg.solve(A_tilde, b_tilde)
-            c_tilde_mat = c_tilde.reshape(num_cyl, num_orders)
-            c_mat = s * c_tilde_mat
+        C_tilde = lu_solve((lu, piv), B_tilde, trans=0, check_finite=False)
+        C_tilde_mat = C_tilde.reshape(num_cyl, num_orders, n_ang)
+        C_mat = s[:, :, None] * C_tilde_mat
 
-            local_pat = c_mat @ phase_m
-            S = np.sum(local_pat * spatial_phase, axis=0)
-            sigma = float(quad_w * np.sum(np.abs(S) ** 2))
-            total_eta += weight * (sigma / sig_bare)
+        local_pat = np.matmul(C_mat.transpose(0, 2, 1), phase_m)  # (num_cyl, n_ang, n_quad)
+        S = np.sum(local_pat * spatial_phase[:, None, :], axis=0)  # (n_ang, n_quad)
+        sigmas = quad_w * np.sum(np.abs(S) ** 2, axis=1)
+        total_eta += weight * float(np.sum(sigmas)) / sig_bare
 
-            dsigma_dc_conj = quad_w * (
-                (np.conj(spatial_phase) * S[None, :]) @ np.conj(phase_m).T
-            ).reshape(-1)
-            lam_tilde = np.linalg.solve(AH_tilde, s_flat * dsigma_dc_conj)
-            lam_tilde_mat = lam_tilde.reshape(num_cyl, num_orders)
+        W = np.conj(spatial_phase)[:, None, :] * S[None, :, :]
+        dsigma_dc_conj = quad_w * np.matmul(W, np.conj(phase_m).T)  # (num_cyl, n_ang, num_orders)
+        adj_rhs = s_flat[:, None] * dsigma_dc_conj.transpose(0, 2, 1).reshape(dim, n_ang)
+        Lam_tilde = lu_solve((lu, piv), adj_rhs, trans=2, check_finite=False)
+        Lam_tilde_mat = Lam_tilde.reshape(num_cyl, num_orders, n_ang)
 
-            term_j = local_pat[1:, :] * spatial_phase[1:, :]
-            dS_dx = (-1j * k * ux[None, :]) * term_j
-            dS_dy = (-1j * k * uy[None, :]) * term_j
-            grad_explicit_x = 2.0 * quad_w * np.real(np.sum(np.conj(S)[None, :] * dS_dx, axis=1))
-            grad_explicit_y = 2.0 * quad_w * np.real(np.sum(np.conj(S)[None, :] * dS_dy, axis=1))
+        term_j = local_pat[1:, :, :] * spatial_phase[1:, None, :]
+        sum_ang_prod = np.sum(np.conj(S)[None, :, :] * term_j, axis=1)
+        grad_explicit_x = 2.0 * quad_w * np.real(np.sum((-1j * k * ux[None, :]) * sum_ang_prod, axis=1))
+        grad_explicit_y = 2.0 * quad_w * np.real(np.sum((-1j * k * uy[None, :]) * sum_ang_prod, axis=1))
 
-            b_tilde_cloak = b_tilde.reshape(num_cyl, num_orders)[1:, :]
-            adj_rhs_x = np.sum(np.conj(lam_tilde_mat[1:, :]) * (1j * k * np.cos(theta_inc)) * b_tilde_cloak, axis=1)
-            adj_rhs_y = np.sum(np.conj(lam_tilde_mat[1:, :]) * (1j * k * np.sin(theta_inc)) * b_tilde_cloak, axis=1)
+        B_tilde_cloak = B_tilde.reshape(num_cyl, num_orders, n_ang)[1:, :, :]
+        lam_conj_cloak = np.conj(Lam_tilde_mat[1:, :, :])
+        adj_rhs_x = np.sum(lam_conj_cloak * (1j * k * d_hats[None, None, :, 0]) * B_tilde_cloak, axis=(1, 2))
+        adj_rhs_y = np.sum(lam_conj_cloak * (1j * k * d_hats[None, None, :, 1]) * B_tilde_cloak, axis=(1, 2))
 
-            lam_tilde_j = np.conj(lam_tilde_mat[j_idx])
-            c_tilde_l = c_tilde_mat[l_idx]
-            dot_x = np.real(np.einsum("pn,pnm,pm->p", lam_tilde_j, dA_tilde_dx_off, c_tilde_l))
-            dot_y = np.real(np.einsum("pn,pnm,pm->p", lam_tilde_j, dA_tilde_dy_off, c_tilde_l))
+        lam_tilde_j = np.conj(Lam_tilde_mat[j_idx])
+        c_tilde_l = C_tilde_mat[l_idx]
+        M_jl = np.matmul(lam_tilde_j, c_tilde_l.transpose(0, 2, 1))
+        dot_x = np.real(np.sum(M_jl * dA_tilde_dx_off, axis=(1, 2)))
+        dot_y = np.real(np.sum(M_jl * dA_tilde_dy_off, axis=(1, 2)))
 
-            adj_mat_x = np.zeros(N, dtype=np.float64)
-            adj_mat_y = np.zeros(N, dtype=np.float64)
-            mask_j = j_idx >= 1
-            mask_l = l_idx >= 1
-            np.add.at(adj_mat_x, j_idx[mask_j] - 1, dot_x[mask_j])
-            np.add.at(adj_mat_y, j_idx[mask_j] - 1, dot_y[mask_j])
-            np.add.at(adj_mat_x, l_idx[mask_l] - 1, -dot_x[mask_l])
-            np.add.at(adj_mat_y, l_idx[mask_l] - 1, -dot_y[mask_l])
+        adj_mat_x = np.zeros(N, dtype=np.float64)
+        adj_mat_y = np.zeros(N, dtype=np.float64)
+        mask_j = j_idx >= 1
+        mask_l = l_idx >= 1
+        np.add.at(adj_mat_x, j_idx[mask_j] - 1, dot_x[mask_j])
+        np.add.at(adj_mat_y, j_idx[mask_j] - 1, dot_y[mask_j])
+        np.add.at(adj_mat_x, l_idx[mask_l] - 1, -dot_x[mask_l])
+        np.add.at(adj_mat_y, l_idx[mask_l] - 1, -dot_y[mask_l])
 
-            grad_total[:, 0] += scale * (grad_explicit_x - 2.0 * (adj_mat_x - np.real(adj_rhs_x)))
-            grad_total[:, 1] += scale * (grad_explicit_y - 2.0 * (adj_mat_y - np.real(adj_rhs_y)))
+        grad_total[:, 0] += scale * (grad_explicit_x - 2.0 * (adj_mat_x - np.real(adj_rhs_x)))
+        grad_total[:, 1] += scale * (grad_explicit_y - 2.0 * (adj_mat_y - np.real(adj_rhs_y)))
 
     return float(total_eta), grad_total
 

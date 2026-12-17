@@ -220,15 +220,31 @@ class TestPhysics(unittest.TestCase):
         rel_err = float(np.linalg.norm(grad_ana - grad_fd) / max(1e-12, np.linalg.norm(grad_fd)))
         self.assertLess(rel_err, 1e-7)
 
+        # Full-circle incident angles gradient check against FD
+        inst_omni = dict(inst)
+        inst_omni["incident_angles_rad"] = np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False).tolist()
+        eta_omni, grad_omni = eta_and_grad(coords, inst_omni)
+        grad_omni_fd = np.zeros_like(coords)
+        for i in range(coords.shape[0]):
+            for d in range(2):
+                c_plus = coords.copy()
+                c_minus = coords.copy()
+                c_plus[i, d] += eps
+                c_minus[i, d] -= eps
+                grad_omni_fd[i, d] = (evaluate_eta(c_plus, inst_omni) - evaluate_eta(c_minus, inst_omni)) / (2.0 * eps)
+        rel_err_omni = float(np.linalg.norm(grad_omni - grad_omni_fd) / max(1e-12, np.linalg.norm(grad_omni_fd)))
+        self.assertLess(rel_err_omni, 1e-7)
+
         tolerances = {
             "tol_geom": 1e-12,
             "multipole_convergence_rel_tol": 1e-6,
             "reported_eta_rel_tol": 1e-10,
         }
 
-        # Valid configuration passes
+        # Valid configuration passes and reports eta_omni on multi-angle instances
         res = check_instance(coords.tolist(), eta_val, inst, tolerances)
         self.assertTrue(res["valid"])
+        self.assertIsNotNone(res["eta_omni"])
 
         # Inner radius violation
         bad_rin = coords.copy()
@@ -271,20 +287,26 @@ class TestPhysics(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Expected finite coordinates"):
             check_instance(coords[:-1].tolist(), eta_val, inst, tolerances)
 
-        # Trivial 0.9999 * baseline perturbation fails non-trivial target_eta
-        inst_with_target = dict(inst)
-        inst_with_target["target_eta"] = 0.50
-        base_eta = evaluate_eta(generate_concentric_baseline(inst_with_target), inst_with_target)
+        # Trivial 0.9999 * baseline perturbation fails strict record-beating criterion
+        inst_with_record = dict(inst)
+        inst_with_record["record_eta"] = 0.50
+        base_eta = evaluate_eta(generate_concentric_baseline(inst_with_record), inst_with_record)
         res_base = check_instance(
-            generate_concentric_baseline(inst_with_target).tolist(),
+            generate_concentric_baseline(inst_with_record).tolist(),
             base_eta,
-            inst_with_target,
+            inst_with_record,
             tolerances,
         )
         self.assertTrue(res_base["valid"])
-        self.assertFalse(res_base["meets_target"])
-        # Even a 0.9999x rescaled / slightly perturbed eta cannot satisfy target_eta=0.50
-        self.assertGreater(0.9999 * base_eta, inst_with_target["target_eta"])
+        self.assertFalse(res_base["beats_record"])
+        # Even a 0.9999x rescaled / slightly perturbed eta cannot beat record_eta=0.50
+        self.assertGreater(0.9999 * base_eta, inst_with_record["record_eta"])
+
+        # Exact tie with record_eta does NOT satisfy strict record-beating (<)
+        inst_tie = dict(inst)
+        inst_tie["record_eta"] = eta_val
+        res_tie = check_instance(coords.tolist(), eta_val, inst_tie, tolerances)
+        self.assertFalse(res_tie["beats_record"])
 
 
 if __name__ == "__main__":

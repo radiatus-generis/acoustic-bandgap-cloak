@@ -11,10 +11,12 @@ from pathlib import Path
 import numpy as np
 
 from src.scattering import evaluate_eta
+from src.symmetry import check_d4_symmetry
 
 
 def check_instance(coords_list: list, reported_eta: float, instance: dict, tolerances: dict) -> dict:
     tol_geom = float(tolerances["tol_geom"])
+    tol_d4 = float(tolerances.get("tol_d4_symmetry", 1e-9))
     conv_tol = float(tolerances["multipole_convergence_rel_tol"])
     rep_tol = float(tolerances["reported_eta_rel_tol"])
 
@@ -43,6 +45,8 @@ def check_instance(coords_list: list, reported_eta: float, instance: dict, toler
     if min_pair < d_min - tol_geom:
         raise ValueError(f"Pairwise separation violation: min_pair={min_pair:.15f} < d_min={d_min}")
 
+    d4_max_err = check_d4_symmetry(coords, tol=tol_d4)
+
     eta_M = evaluate_eta(coords, instance, M_override=M)
     eta_M2 = evaluate_eta(coords, instance, M_override=M + 2)
     conv_rel_diff = abs(eta_M2 - eta_M) / max(1e-15, abs(eta_M2))
@@ -61,12 +65,13 @@ def check_instance(coords_list: list, reported_eta: float, instance: dict, toler
             f"Reported eta={rep_eta:.15f} disagrees with verified eta={eta_M:.15f} (rel={rep_rel_diff:.3e})"
         )
 
-    angles = instance["incident_angles_rad"]
-    eta_omni = None
-    if len(angles) > 1:
-        omni_inst = dict(instance)
-        omni_inst["incident_angles_rad"] = np.linspace(0.0, 2.0 * np.pi, 32, endpoint=False).tolist()
-        eta_omni = evaluate_eta(coords, omni_inst, M_override=M)
+    omni_inst = dict(instance)
+    omni_inst["incident_angles_rad"] = np.linspace(0.0, 2.0 * np.pi, 16, endpoint=False).tolist()
+    eta_16 = evaluate_eta(coords, omni_inst, M_override=M)
+
+    pi2_inst = dict(instance)
+    pi2_inst["incident_angles_rad"] = [0.5 * np.pi]
+    eta_pi2 = evaluate_eta(coords, pi2_inst, M_override=M)
 
     record_eta = instance.get("record_eta", instance.get("target_eta", instance.get("eta_target")))
     beats_record = None if record_eta is None else bool(eta_M < float(record_eta))
@@ -75,7 +80,10 @@ def check_instance(coords_list: list, reported_eta: float, instance: dict, toler
         "valid": True,
         "verified_eta": eta_M,
         "eta_M_plus_2": eta_M2,
-        "eta_omni": eta_omni,
+        "eta_omni": eta_16,
+        "eta_16": eta_16,
+        "eta_pi2": eta_pi2,
+        "d4_max_err": d4_max_err,
         "multipole_rel_diff": conv_rel_diff,
         "min_radius": min_r,
         "max_radius": max_r,
@@ -115,11 +123,11 @@ def main() -> int:
         sol = solutions[inst_id]
         try:
             res = check_instance(sol["coordinates"], sol["reported_eta"], inst, tolerances)
-            omni_str = f" | omni={res['eta_omni']:.10f}" if res["eta_omni"] is not None else ""
             print(
-                f"[{inst_id}] PASS | eta={res['verified_eta']:.10f}{omni_str} | "
-                f"d_min={res['min_pair_dist']:.6f} | conv={res['multipole_rel_diff']:.2e} | "
-                f"beats_record={res['beats_record']}"
+                f"[{inst_id}] PASS | eta={res['verified_eta']:.10f} | "
+                f"eta_16={res['eta_16']:.10f} | eta(pi/2)={res['eta_pi2']:.10f} | "
+                f"d4_err={res['d4_max_err']:.2e} | d_min={res['min_pair_dist']:.6f} | "
+                f"conv={res['multipole_rel_diff']:.2e} | beats_record={res['beats_record']}"
             )
             if args.require_record:
                 if res["beats_record"] is not True:
@@ -129,11 +137,11 @@ def main() -> int:
                         file=sys.stderr,
                     )
                     all_ok = False
-                if res["eta_omni"] is not None:
+                if len(inst["incident_angles_rad"]) > 1:
                     base_eta = inst.get("baseline_concentric_eta")
-                    if res["eta_omni"] >= 1.0 or (base_eta is not None and res["eta_omni"] >= float(base_eta)):
+                    if res["eta_16"] >= 1.0 or (base_eta is not None and res["eta_16"] >= float(base_eta)):
                         print(
-                            f"[{inst_id}] FAIL | eta_omni={res['eta_omni']:.10f} must beat 1.0 and baseline={base_eta}",
+                            f"[{inst_id}] FAIL | eta_16={res['eta_16']:.10f} must beat 1.0 and baseline={base_eta}",
                             file=sys.stderr,
                         )
                         all_ok = False

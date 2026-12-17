@@ -9,6 +9,7 @@ from scipy.linalg import lu_factor, lu_solve
 from scipy.special import hankel1, h1vp
 
 from src.scattering import bare_cylinder_sigma, diagonal_scale, mie_t_diag
+from src.symmetry import D4OrbitSpec
 
 
 def eta_and_grad(coords: np.ndarray, instance: dict) -> tuple[float, np.ndarray]:
@@ -136,6 +137,50 @@ def eta_and_grad(coords: np.ndarray, instance: dict) -> tuple[float, np.ndarray]
     return float(total_eta), grad_total
 
 
+def d4_eta_and_grad(
+    u: np.ndarray,
+    spec: D4OrbitSpec,
+    instance: dict,
+) -> tuple[float, np.ndarray]:
+    """Evaluate eta and exact analytical gradient w.r.t. D4 fundamental-domain parameters u."""
+    coords = spec.expand(u)
+    eta_val, grad_xy = eta_and_grad(coords, instance)
+    return eta_val, spec.pullback_grad(u, grad_xy)
+
+
+def verify_d4_gradient_fd(eps: float = 1e-7) -> float:
+    """Self-test comparing D4 fundamental-domain analytical gradient against central FD."""
+    from src.scattering import evaluate_eta
+
+    spec = D4OrbitSpec(n8=1, n_ax=1, n_diag=1)  # N = 16
+    test_inst = {
+        "N": spec.N,
+        "R_0": 1.0,
+        "R_in": 1.35,
+        "R_out": 2.60,
+        "a": 0.14,
+        "d_min": 0.32,
+        "wavenumbers": [1.75, 2.05],
+        "incident_angles_rad": [0.0, np.pi / 8.0, np.pi / 4.0],
+        "multipole_order_M": 5,
+    }
+    # [r_8, phi_8, r_ax, r_diag]
+    u = np.array([1.75, 0.31, 2.25, 1.55], dtype=np.float64)
+    _, grad_ana = d4_eta_and_grad(u, spec, test_inst)
+    grad_fd = np.zeros_like(u)
+    for i in range(u.size):
+        u_plus = u.copy()
+        u_minus = u.copy()
+        u_plus[i] += eps
+        u_minus[i] -= eps
+        grad_fd[i] = (evaluate_eta(spec.expand(u_plus), test_inst) - evaluate_eta(spec.expand(u_minus), test_inst)) / (2.0 * eps)
+
+    rel_err = float(np.linalg.norm(grad_ana - grad_fd) / max(1e-12, np.linalg.norm(grad_fd)))
+    print(f"D4 adjoint vs FD relative error: {rel_err:.3e}")
+    assert rel_err < 1e-7, f"D4 gradient mismatch: {rel_err}"
+    return rel_err
+
+
 def verify_gradient_fd(eps: float = 1e-7) -> float:
     """Self-test comparing analytical Wirtinger gradient against central finite differences."""
     from src.scattering import evaluate_eta
@@ -174,3 +219,4 @@ def verify_gradient_fd(eps: float = 1e-7) -> float:
 
 if __name__ == "__main__":
     verify_gradient_fd()
+    verify_d4_gradient_fd()

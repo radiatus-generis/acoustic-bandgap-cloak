@@ -1,7 +1,7 @@
 """
-Multi-start analytical-adjoint L-BFGS-B challenger optimizer in polar coordinates
-(r_i, phi_i), with smooth penalty continuation, feasibility projection polish,
-and incremental checkpoint saving after every tier.
+Multi-start analytical-adjoint L-BFGS-B challenger optimizer in the D4
+fundamental domain, with smooth penalty continuation, D4-preserving
+feasibility projection polish, and incremental checkpoint saving after every tier.
 """
 from __future__ import annotations
 
@@ -21,38 +21,54 @@ if str(ROOT) not in sys.path:
 from src.adjoint import eta_and_grad
 from src.baselines import generate_concentric_baseline
 from src.scattering import evaluate_eta
+from src.symmetry import D4OrbitSpec, default_d4_decompositions
 
 
-def polar_to_cart(u: np.ndarray, N: int) -> np.ndarray:
-    r = u[:N]
-    phi = u[N:]
-    return np.column_stack([r * np.cos(phi), r * np.sin(phi)])
-
-
-def project_feasible(coords: np.ndarray, R_in: float, R_out: float, d_min: float, iters: int = 80) -> np.ndarray:
-    """Alternating projection onto annular shell [R_in, R_out] and pairwise distance >= d_min + 1e-8."""
-    pts = coords.copy()
+def project_feasible_d4(
+    u: np.ndarray,
+    spec: D4OrbitSpec,
+    R_in: float,
+    R_out: float,
+    d_min: float,
+    iters: int = 120,
+) -> np.ndarray:
+    """D4-preserving Jacobi projection onto [R_in, R_out] and pairwise distance >= d_min + 1e-8."""
+    u = u.copy()
     target = d_min + 1e-8
-    N = pts.shape[0]
+    n8, n_ax, n_diag = spec.n8, spec.n_ax, spec.n_diag
+
     for _ in range(iters):
-        moved = False
-        for i in range(N):
-            for j in range(i + 1, N):
-                delta = pts[i] - pts[j]
-                d = float(np.hypot(delta[0], delta[1]))
-                if d < target:
-                    moved = True
-                    direction = np.array([1.0, 0.0]) if d < 1e-12 else delta / d
-                    push = 0.5 * (target - d) * direction
-                    pts[i] += push
-                    pts[j] -= push
-        r = np.linalg.norm(pts, axis=1)
-        r_clamped = np.clip(r, R_in + 1e-9, R_out - 1e-9)
-        scale = np.where(r > 1e-12, r_clamped / np.maximum(r, 1e-12), 1.0)
-        pts *= scale[:, None]
-        if not moved:
+        coords = spec.expand(u)
+        diff = coords[:, None, :] - coords[None, :, :]
+        dist = np.linalg.norm(diff, axis=-1)
+        np.fill_diagonal(dist, np.inf)
+
+        viol = np.maximum(0.0, target - dist)
+        if float(np.max(viol)) == 0.0:
             break
-    return pts
+
+        safe_dist = np.maximum(dist, 1e-12)
+        coeff = 0.25 * viol / safe_dist
+        disp = np.sum(coeff[:, :, None] * diff, axis=1)
+
+        du = spec.pullback_grad(u, disp)
+        if n8 > 0:
+            r8 = np.maximum(u[:n8], 1e-6)
+            du[:n8] /= 8.0
+            du[n8 : 2 * n8] /= 8.0 * (r8 ** 2)
+        if n_ax > 0:
+            du[2 * n8 : 2 * n8 + n_ax] /= 4.0
+        if n_diag > 0:
+            du[2 * n8 + n_ax :] /= 4.0
+
+        u += du
+        if n8 > 0:
+            u[:n8] = np.clip(u[:n8], R_in + 1e-9, R_out - 1e-9)
+            u[n8 : 2 * n8] = np.clip(u[n8 : 2 * n8], 1e-4, np.pi / 4.0 - 1e-4)
+        if n_ax + n_diag > 0:
+            u[2 * n8 :] = np.clip(u[2 * n8 :], R_in + 1e-9, R_out - 1e-9)
+
+    return u
 
 
 def separation_penalty_and_grad(coords: np.ndarray, target_d: float, weight: float) -> tuple[float, np.ndarray]:
@@ -71,6 +87,37 @@ def separation_penalty_and_grad(coords: np.ndarray, target_d: float, weight: flo
     return pen, grad
 
 
+def _d4_bounds(spec: D4OrbitSpec, R_in: float, R_out: float) -> list[tuple[float, float]]:
+    return (
+        [(R_in, R_out)] * spec.n8
+        + [(1e-4, np.pi / 4.0 - 1e-4)] * spec.n8
+        + [(R_in, R_out)] * (spec.n_ax + spec.n_diag)
+    )
+
+
+def _sample_d4_init(
+    spec: D4OrbitSpec,
+    R_in: float,
+    R_out: float,
+    d_min: float,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    r8 = rng.uniform(R_in + 0.03, R_out - 0.03, size=spec.n8)
+    phi8 = rng.uniform(0.08, np.pi / 4.0 - 0.08, size=spec.n8)
+    r_rem = rng.uniform(R_in + 0.03, R_out - 0.03, size=spec.n_ax + spec.n_diag)
+    u0 = np.concatenate([r8, phi8, r_rem])
+    return project_feasible_d4(u0, spec, R_in, R_out, d_min, iters=120)
+
+
+def _is_feasible(coords: np.ndarray, R_in: float, R_out: float, d_min: float) -> tuple[bool, float]:
+    radii = np.linalg.norm(coords, axis=1)
+    diff = coords[:, None, :] - coords[None, :, :]
+    pdist = np.linalg.norm(diff, axis=-1)
+    min_pair = float(np.min(pdist[np.triu_indices(coords.shape[0], k=1)]))
+    ok = bool(np.min(radii) >= R_in - 1e-13 and np.max(radii) <= R_out + 1e-13 and min_pair >= d_min)
+    return ok, min_pair
+
+
 def optimize_instance(instance: dict, restarts: int, seed: int) -> tuple[np.ndarray, float]:
     N = int(instance["N"])
     R_in = float(instance["R_in"])
@@ -78,23 +125,13 @@ def optimize_instance(instance: dict, restarts: int, seed: int) -> tuple[np.ndar
     d_min = float(instance["d_min"])
     rng = np.random.default_rng(seed)
 
-    bounds = [(R_in, R_out)] * N + [(None, None)] * N
+    specs = default_d4_decompositions(N)
 
     base_coords = generate_concentric_baseline(instance)
-    init_pool = [base_coords]
-    for s in range(restarts - 1):
-        if s < restarts // 2:
-            jitter = rng.normal(0.0, 0.10, size=(N, 2))
-            cand = project_feasible(base_coords + jitter, R_in, R_out, d_min, iters=30)
-            init_pool.append(cand)
-        else:
-            r = rng.uniform(R_in + 0.02, R_out - 0.02, size=N)
-            phi = rng.uniform(0.0, 2.0 * np.pi, size=N)
-            cand = project_feasible(np.column_stack([r * np.cos(phi), r * np.sin(phi)]), R_in, R_out, d_min, iters=50)
-            init_pool.append(cand)
-
     best_coords = base_coords.copy()
     best_eta = evaluate_eta(best_coords, instance)
+    best_spec: D4OrbitSpec | None = None
+    best_u: np.ndarray | None = None
     print(f"  [init] baseline eta = {best_eta:.10f}", flush=True)
 
     stages = [
@@ -104,26 +141,18 @@ def optimize_instance(instance: dict, restarts: int, seed: int) -> tuple[np.ndar
     ]
 
     t0 = time.time()
-    for idx, c0 in enumerate(init_pool):
-        r0 = np.clip(np.linalg.norm(c0, axis=1), R_in, R_out)
-        phi0 = np.arctan2(c0[:, 1], c0[:, 0])
-        u = np.concatenate([r0, phi0])
+    for idx in range(restarts):
+        spec = specs[idx % len(specs)]
+        bounds = _d4_bounds(spec, R_in, R_out)
+        u = _sample_d4_init(spec, R_in, R_out, d_min, rng)
 
         for target_d, pen_w, maxiter, ftol, gtol in stages:
-            def obj_and_grad(u_vec: np.ndarray) -> tuple[float, np.ndarray]:
-                coords = polar_to_cart(u_vec, N)
+            def obj_and_grad(u_vec: np.ndarray, _spec: D4OrbitSpec = spec, _td: float = target_d, _pw: float = pen_w) -> tuple[float, np.ndarray]:
+                coords = _spec.expand(u_vec)
                 eta_val, grad_xy = eta_and_grad(coords, instance)
-                pen_val, grad_pen = separation_penalty_and_grad(coords, target_d, pen_w)
-                g_xy = grad_xy + grad_pen
-
-                r_vec = u_vec[:N]
-                phi_vec = u_vec[N:]
-                cos_p = np.cos(phi_vec)
-                sin_p = np.sin(phi_vec)
-
-                grad_r = g_xy[:, 0] * cos_p + g_xy[:, 1] * sin_p
-                grad_phi = r_vec * (-g_xy[:, 0] * sin_p + g_xy[:, 1] * cos_p)
-                return eta_val + pen_val, np.concatenate([grad_r, grad_phi])
+                pen_val, grad_pen = separation_penalty_and_grad(coords, _td, _pw)
+                grad_u = _spec.pullback_grad(u_vec, grad_xy + grad_pen)
+                return eta_val + pen_val, grad_u
 
             res = minimize(
                 obj_and_grad,
@@ -135,86 +164,81 @@ def optimize_instance(instance: dict, restarts: int, seed: int) -> tuple[np.ndar
             )
             u = res.x
 
-        cand_coords = project_feasible(polar_to_cart(u, N), R_in, R_out, d_min)
-        radii = np.linalg.norm(cand_coords, axis=1)
-        diff = cand_coords[:, None, :] - cand_coords[None, :, :]
-        pdist = np.linalg.norm(diff, axis=-1)
-        min_pair = float(np.min(pdist[np.triu_indices(N, k=1)]))
+        u = project_feasible_d4(u, spec, R_in, R_out, d_min)
+        cand_coords = spec.expand(u)
+        ok, min_pair = _is_feasible(cand_coords, R_in, R_out, d_min)
 
-        if np.min(radii) >= R_in - 1e-13 and np.max(radii) <= R_out + 1e-13 and min_pair >= d_min:
+        if ok:
             cand_eta = evaluate_eta(cand_coords, instance)
             if cand_eta < best_eta:
                 best_eta = cand_eta
                 best_coords = cand_coords
+                best_spec = spec
+                best_u = u.copy()
                 print(
-                    f"  [restart {idx + 1}/{restarts} | {time.time() - t0:.1f}s] "
+                    f"  [restart {idx + 1}/{restarts} ({spec.n8},{spec.n_ax},{spec.n_diag}) | {time.time() - t0:.1f}s] "
                     f"new best eta = {best_eta:.10f} (min_pair={min_pair:.6f})",
                     flush=True,
                 )
         if (idx + 1) % 4 == 0 or (idx + 1) == restarts:
             print(f"  ... completed {idx + 1}/{restarts} restarts ({time.time() - t0:.1f}s)", flush=True)
 
-    # Tight local polish on the winning candidate
-    r_best = np.clip(np.linalg.norm(best_coords, axis=1), R_in, R_out)
-    phi_best = np.arctan2(best_coords[:, 1], best_coords[:, 0])
-    u_best = np.concatenate([r_best, phi_best])
+    # Tight local polish on the winning D4 candidate
+    if best_spec is not None and best_u is not None:
+        bounds_p = _d4_bounds(best_spec, R_in, R_out)
 
-    def polish_obj_and_grad(u_vec: np.ndarray) -> tuple[float, np.ndarray]:
-        coords = polar_to_cart(u_vec, N)
-        eta_val, grad_xy = eta_and_grad(coords, instance)
-        pen_val, grad_pen = separation_penalty_and_grad(coords, d_min + 1e-7, 5e5)
-        g_xy = grad_xy + grad_pen
-        r_vec = u_vec[:N]
-        phi_vec = u_vec[N:]
-        cos_p = np.cos(phi_vec)
-        sin_p = np.sin(phi_vec)
-        grad_r = g_xy[:, 0] * cos_p + g_xy[:, 1] * sin_p
-        grad_phi = r_vec * (-g_xy[:, 0] * sin_p + g_xy[:, 1] * cos_p)
-        return eta_val + pen_val, np.concatenate([grad_r, grad_phi])
+        def polish_obj_and_grad(u_vec: np.ndarray) -> tuple[float, np.ndarray]:
+            coords = best_spec.expand(u_vec)
+            eta_val, grad_xy = eta_and_grad(coords, instance)
+            pen_val, grad_pen = separation_penalty_and_grad(coords, d_min + 1e-7, 5e5)
+            return eta_val + pen_val, best_spec.pullback_grad(u_vec, grad_xy + grad_pen)
 
-    res_polish = minimize(
-        polish_obj_and_grad,
-        u_best,
-        method="L-BFGS-B",
-        jac=True,
-        bounds=bounds,
-        options={"maxiter": 500, "ftol": 1e-14, "gtol": 1e-10},
-    )
-    polish_coords = project_feasible(polar_to_cart(res_polish.x, N), R_in, R_out, d_min)
-    radii_p = np.linalg.norm(polish_coords, axis=1)
-    diff_p = polish_coords[:, None, :] - polish_coords[None, :, :]
-    pdist_p = np.linalg.norm(diff_p, axis=-1)
-    min_pair_p = float(np.min(pdist_p[np.triu_indices(N, k=1)]))
-    if np.min(radii_p) >= R_in - 1e-13 and np.max(radii_p) <= R_out + 1e-13 and min_pair_p >= d_min:
-        polish_eta = evaluate_eta(polish_coords, instance)
-        if polish_eta < best_eta:
-            best_eta = polish_eta
-            best_coords = polish_coords
-            print(
-                f"  [polish | {time.time() - t0:.1f}s] "
-                f"polished eta = {best_eta:.10f} (min_pair={min_pair_p:.6f})",
-                flush=True,
-            )
+        res_polish = minimize(
+            polish_obj_and_grad,
+            best_u,
+            method="L-BFGS-B",
+            jac=True,
+            bounds=bounds_p,
+            options={"maxiter": 500, "ftol": 1e-14, "gtol": 1e-10},
+        )
+        u_polish = project_feasible_d4(res_polish.x, best_spec, R_in, R_out, d_min)
+        polish_coords = best_spec.expand(u_polish)
+        ok_p, min_pair_p = _is_feasible(polish_coords, R_in, R_out, d_min)
+        if ok_p:
+            polish_eta = evaluate_eta(polish_coords, instance)
+            if polish_eta < best_eta:
+                best_eta = polish_eta
+                best_coords = polish_coords
+                print(
+                    f"  [polish | {time.time() - t0:.1f}s] "
+                    f"polished eta = {best_eta:.10f} (min_pair={min_pair_p:.6f})",
+                    flush=True,
+                )
 
     return best_coords, best_eta
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run multi-start L-BFGS-B challenger.")
+    parser = argparse.ArgumentParser(description="Run D4-symmetric multi-start L-BFGS-B challenger.")
     parser.add_argument("--instances", default=Path("instances.json"), type=Path)
-    parser.add_argument("--restarts", default=32, type=int)
+    parser.add_argument("--restarts", default=8, type=int)
     parser.add_argument("--seed", default=20261214, type=int)
     parser.add_argument("--out", default=Path("challenger_submission.json"), type=Path)
-    parser.add_argument("--overwrite", action="store_true", help="Re-optimize all instances even if already in --out.")
+    parser.add_argument("--tiers", nargs="*", default=None, help="Optional tier names (e.g. L1 L2 L3) to run.")
+    parser.add_argument("--overwrite", action="store_true", help="Re-optimize selected instances even if already in --out.")
     args = parser.parse_args()
 
     inst_doc = json.loads(args.instances.read_text(encoding="utf-8"))
     solutions = {}
-    if args.out.exists() and not args.overwrite:
-        solutions = json.loads(args.out.read_text(encoding="utf-8")).get("solutions", {})
+    if args.out.exists():
+        existing = json.loads(args.out.read_text(encoding="utf-8")).get("solutions", {})
+        valid_ids = {item["id"] for item in inst_doc["instances"]}
+        solutions = {k: v for k, v in existing.items() if k in valid_ids}
 
     for inst in inst_doc["instances"]:
-        if inst["id"] in solutions:
+        if args.tiers is not None and inst.get("tier") not in args.tiers:
+            continue
+        if inst["id"] in solutions and not args.overwrite:
             print(f"=== Skipping {inst['id']} (already in {args.out}) ===", flush=True)
             continue
         print(f"=== Optimizing {inst['id']} (N={inst['N']}, restarts={args.restarts}) ===", flush=True)
@@ -235,7 +259,7 @@ def main() -> None:
         }
         out_doc = {
             "benchmark_id": inst_doc["benchmark_id"],
-            "solver_name": "wirtinger-adjoint-lbfgsb",
+            "solver_name": "d4-wirtinger-adjoint-lbfgsb",
             "attribution": "Demetrio Belenky | Independent researcher | radiatus-generis | solver",
             "solutions": solutions,
         }

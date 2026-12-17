@@ -8,7 +8,7 @@ import unittest
 
 import numpy as np
 
-from src.adjoint import eta_and_grad
+from src.adjoint import d4_eta_and_grad, eta_and_grad
 from src.baselines import generate_concentric_baseline
 from src.check import check_instance
 from src.scattering import (
@@ -18,6 +18,7 @@ from src.scattering import (
     evaluate_eta,
     scattering_cross_section,
 )
+from src.symmetry import D4OrbitSpec
 
 
 def _far_field_pattern(c: np.ndarray, all_centers: np.ndarray, k: float, M: int, theta_obs: np.ndarray) -> np.ndarray:
@@ -237,58 +238,94 @@ class TestPhysics(unittest.TestCase):
 
         tolerances = {
             "tol_geom": 1e-12,
+            "tol_d4_symmetry": 1e-9,
             "multipole_convergence_rel_tol": 1e-6,
             "reported_eta_rel_tol": 1e-10,
         }
 
-        # Valid configuration passes and reports eta_omni on multi-angle instances
-        res = check_instance(coords.tolist(), eta_val, inst, tolerances)
+        # D4 fundamental-domain adjoint gradient vs FD
+        d4_spec = D4OrbitSpec(n8=1, n_ax=1, n_diag=1)
+        d4_inst = dict(inst)
+        d4_inst["N"] = d4_spec.N
+        d4_inst["incident_angles_rad"] = [0.0, np.pi / 8.0, np.pi / 4.0]
+        u_d4 = np.array([1.75, 0.31, 2.25, 1.55], dtype=np.float64)
+        _, grad_d4 = d4_eta_and_grad(u_d4, d4_spec, d4_inst)
+        grad_d4_fd = np.zeros_like(u_d4)
+        for i in range(u_d4.size):
+            u_p = u_d4.copy()
+            u_m = u_d4.copy()
+            u_p[i] += eps
+            u_m[i] -= eps
+            grad_d4_fd[i] = (
+                evaluate_eta(d4_spec.expand(u_p), d4_inst)
+                - evaluate_eta(d4_spec.expand(u_m), d4_inst)
+            ) / (2.0 * eps)
+        rel_err_d4 = float(np.linalg.norm(grad_d4 - grad_d4_fd) / max(1e-12, np.linalg.norm(grad_d4_fd)))
+        self.assertLess(rel_err_d4, 1e-7)
+
+        # D4-symmetric N=8 cluster for verifier tests
+        check_spec = D4OrbitSpec(n8=1, n_ax=0, n_diag=0)
+        inst_d4_check = dict(inst)
+        inst_d4_check["N"] = check_spec.N
+        coords_d4 = check_spec.expand(np.array([1.85, 0.34], dtype=np.float64))
+        eta_d4 = evaluate_eta(coords_d4, inst_d4_check)
+
+        # Valid configuration passes and reports eta_16 and eta_pi2
+        res = check_instance(coords_d4.tolist(), eta_d4, inst_d4_check, tolerances)
         self.assertTrue(res["valid"])
         self.assertIsNotNone(res["eta_omni"])
+        self.assertAlmostEqual(res["eta_pi2"], evaluate_eta(coords_d4, dict(inst_d4_check, incident_angles_rad=[0.0])), places=10)
+
+        # D4 symmetry violation rejection
+        bad_sym = coords_d4.copy()
+        bad_sym[0, 0] += 1e-4
+        eta_bad_sym = evaluate_eta(bad_sym, inst_d4_check)
+        with self.assertRaisesRegex(ValueError, "D4 symmetry violation"):
+            check_instance(bad_sym.tolist(), eta_bad_sym, inst_d4_check, tolerances)
 
         # Inner radius violation
-        bad_rin = coords.copy()
-        bad_rin[0] = bad_rin[0] / np.linalg.norm(bad_rin[0]) * (inst["R_in"] - 1e-3)
+        bad_rin = coords_d4.copy()
+        bad_rin[0] = bad_rin[0] / np.linalg.norm(bad_rin[0]) * (inst_d4_check["R_in"] - 1e-3)
         with self.assertRaisesRegex(ValueError, "Inner radius violation"):
-            check_instance(bad_rin.tolist(), eta_val, inst, tolerances)
+            check_instance(bad_rin.tolist(), eta_d4, inst_d4_check, tolerances)
 
         # Outer radius violation
-        bad_rout = coords.copy()
-        bad_rout[0] = bad_rout[0] / np.linalg.norm(bad_rout[0]) * (inst["R_out"] + 1e-3)
+        bad_rout = coords_d4.copy()
+        bad_rout[0] = bad_rout[0] / np.linalg.norm(bad_rout[0]) * (inst_d4_check["R_out"] + 1e-3)
         with self.assertRaisesRegex(ValueError, "Outer radius violation"):
-            check_instance(bad_rout.tolist(), eta_val, inst, tolerances)
+            check_instance(bad_rout.tolist(), eta_d4, inst_d4_check, tolerances)
 
         # Pairwise separation violation
-        bad_pair = coords.copy()
+        bad_pair = coords_d4.copy()
         direction = bad_pair[1] - bad_pair[0]
         direction = direction / np.linalg.norm(direction)
-        bad_pair[1] = bad_pair[0] + (inst["d_min"] - 1e-3) * direction
+        bad_pair[1] = bad_pair[0] + (inst_d4_check["d_min"] - 1e-3) * direction
         with self.assertRaisesRegex(ValueError, "Pairwise separation violation"):
-            check_instance(bad_pair.tolist(), eta_val, inst, tolerances)
+            check_instance(bad_pair.tolist(), eta_d4, inst_d4_check, tolerances)
 
         # Multipole truncation unconverged violation (M=1)
-        bad_m_inst = dict(inst)
+        bad_m_inst = dict(inst_d4_check)
         bad_m_inst["multipole_order_M"] = 1
-        eta_m1 = evaluate_eta(coords, bad_m_inst)
+        eta_m1 = evaluate_eta(coords_d4, bad_m_inst)
         with self.assertRaisesRegex(ValueError, "unconverged"):
-            check_instance(coords.tolist(), eta_m1, bad_m_inst, tolerances)
+            check_instance(coords_d4.tolist(), eta_m1, bad_m_inst, tolerances)
 
         # Reported eta mismatch
         with self.assertRaisesRegex(ValueError, "disagrees"):
-            check_instance(coords.tolist(), eta_val + 1e-3, inst, tolerances)
+            check_instance(coords_d4.tolist(), eta_d4 + 1e-3, inst_d4_check, tolerances)
 
         # Non-finite or negative reported_eta rejection
         with self.assertRaisesRegex(ValueError, "finite and non-negative"):
-            check_instance(coords.tolist(), -0.1, inst, tolerances)
+            check_instance(coords_d4.tolist(), -0.1, inst_d4_check, tolerances)
         with self.assertRaisesRegex(ValueError, "finite and non-negative"):
-            check_instance(coords.tolist(), float("nan"), inst, tolerances)
+            check_instance(coords_d4.tolist(), float("nan"), inst_d4_check, tolerances)
 
         # Shape mismatch rejection
         with self.assertRaisesRegex(ValueError, "Expected finite coordinates"):
-            check_instance(coords[:-1].tolist(), eta_val, inst, tolerances)
+            check_instance(coords_d4[:-1].tolist(), eta_d4, inst_d4_check, tolerances)
 
         # Trivial 0.9999 * baseline perturbation fails strict record-beating criterion
-        inst_with_record = dict(inst)
+        inst_with_record = dict(inst_d4_check)
         inst_with_record["record_eta"] = 0.50
         base_eta = evaluate_eta(generate_concentric_baseline(inst_with_record), inst_with_record)
         res_base = check_instance(
@@ -303,9 +340,9 @@ class TestPhysics(unittest.TestCase):
         self.assertGreater(0.9999 * base_eta, inst_with_record["record_eta"])
 
         # Exact tie with record_eta does NOT satisfy strict record-beating (<)
-        inst_tie = dict(inst)
-        inst_tie["record_eta"] = eta_val
-        res_tie = check_instance(coords.tolist(), eta_val, inst_tie, tolerances)
+        inst_tie = dict(inst_d4_check)
+        inst_tie["record_eta"] = eta_d4
+        res_tie = check_instance(coords_d4.tolist(), eta_d4, inst_tie, tolerances)
         self.assertFalse(res_tie["beats_record"])
 
 

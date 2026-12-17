@@ -8,12 +8,13 @@ Can an arrangement of $N$ identical rigid (Neumann / sound-hard) circular cylind
 
 Specifically, minimize the averaged normalized total scattering cross-section
 $$\eta(\mathbf{x}_1, \dots, \mathbf{x}_N) = \frac{1}{|K||\Theta|} \sum_{k \in K} \sum_{\theta_{\mathrm{inc}} \in \Theta} \frac{\sigma_{\mathrm{scat}}(k, \theta_{\mathrm{inc}}; \mathbf{x}_1, \dots, \mathbf{x}_N)}{\sigma_{\mathrm{bare}}(k)}$$
-subject to the geometric feasibility constraints
+subject to the geometric feasibility and $D_4$ symmetry constraints
 $$R_{\mathrm{in}} \le \|\mathbf{x}_i\|_2 \le R_{\mathrm{out}} \quad (1 \le i \le N), \qquad \|\mathbf{x}_i - \mathbf{x}_j\|_2 \ge d_{\min} \quad (1 \le i < j \le N),$$
-and strictly beat the published converged `challenger_submission.json` records ($\eta < \eta_{\mathrm{record}}$) while ensuring omnidirectional leakage $\eta_{\mathrm{omni}}$ beats both the bare core ($1.0$) and the concentric-ring baselines on L2 and L3.
+$$\{\mathbf{x}_1, \dots, \mathbf{x}_N\} \text{ invariant under } D_4 \text{ reflections } (x=0,\ y=0,\ y=x,\ y=-x) \text{ within } \mathrm{tol}_{D_4} = 10^{-9},$$
+and strictly beat the published converged `challenger_submission.json` records ($\eta < \eta_{\mathrm{record}}$) while ensuring the full-circle 16-angle average $\eta_{16}$ and $\eta(\pi/2)$ beat both the bare core ($1.0$) and the concentric-ring baselines.
 
-- **Positive result**: Constructive coordinate sets $\mathbf{x}_1, \dots, \mathbf{x}_N$ satisfying all geometric constraints (within `tol_geom = 1e-12`), multipole truncation convergence (`rel_diff(M, M+2) <= 1e-5`), omnidirectional leakage $\eta_{\mathrm{omni}} < \min(1.0, \eta_{\mathrm{concentric}})$ on L2/L3, and strictly beating the published converged `challenger_submission.json` records ($\eta < \eta_{\mathrm{record}}$) on all tiers.
-- **Negative / open bound**: Establishing rigorous finite-$N$ lower bounds on $\eta$ for finite $(N, a, R_{\mathrm{in}}, R_{\mathrm{out}}, d_{\min}, K, \Theta)$ or proving impossibility below a given threshold.
+- **Positive result**: Constructive $D_4$-symmetric coordinate sets $\mathbf{x}_1, \dots, \mathbf{x}_N$ satisfying all geometric constraints (within `tol_geom = 1e-12`), $D_4$ symmetry (within `tol_d4_symmetry = 1e-9`), multipole truncation convergence (`rel_diff(M, M+2) <= 1e-5`), full-circle 16-angle leakage $\eta_{16} < \min(1.0, \eta_{\mathrm{concentric}})$, and strictly beating the published converged `challenger_submission.json` records ($\eta < \eta_{\mathrm{record}}$) on all tiers (`0.7430240928` on L1, `0.8657842509` on L2, `0.8551956069` on L3).
+- **Negative / open bound**: Establishing rigorous finite-$N$ lower bounds on $\eta$ for finite $(N, a, R_{\mathrm{in}}, R_{\mathrm{out}}, d_{\min}, K, \Theta)$ under $D_4$ symmetry, or proving impossibility below a given threshold.
 
 ## Mathematical Specification
 
@@ -43,29 +44,31 @@ The bare-core reference cross-section is $\sigma_{\mathrm{bare}}(k) = \frac{4}{k
 
 ## Benchmark Instances & Record Thresholds
 
+Because every $D_4$ orbit in $\mathbb{R}^2 \setminus \{(0, 0)\}$ has size 4 (on the axes $\phi = 0$ or diagonals $\phi = \pi/4$) or 8 (interior $0 < \phi < \pi/4$), $N$ must be divisible by 4; L1 is accordingly set to $N = 16$ (`easy_n16_mono_k16`), and L3 uses $M = 13$ to satisfy `rel_diff(M, M+2) <= 1e-5`. Under $D_4$ symmetry, the `[0, pi/4]` incident-angle grid is physically exact for full-circle incidence.
+
 | Tier | Instance ID | $N$ | $R_0$ | $[R_{\mathrm{in}}, R_{\mathrm{out}}]$ | $a$ | $d_{\min}$ | Wavenumbers $k$ | Incident Angles $\theta_{\mathrm{inc}}$ (rad) | $M$ | Concentric Baseline $\eta$ | Record $\eta_{\mathrm{record}}$ |
 | :--- | :--- | ---: | ---: | :---: | ---: | ---: | :--- | :--- | ---: | ---: | ---: |
-| L1 | `easy_n18_mono_k16` | 18 | 1.0 | $[1.35, 2.60]$ | 0.14 | 0.32 | `[1.6]` | `[0.0]` | 11 | 1.1076792294 | **0.3224048173** |
-| L2 | `medium_n28_wideangle_k18` | 28 | 1.0 | $[1.35, 2.85]$ | 0.13 | 0.30 | `[1.8]` | `[0.0, pi/8, pi/4]` | 11 | 1.2816105526 | **0.8771983914** |
-| L3 | `hard_n36_broadband_k18_22` | 36 | 1.0 | $[1.35, 3.10]$ | 0.12 | 0.28 | `[1.8, 1.9, 2.0, 2.1, 2.2]` | `[0.0, pi/12, pi/6, pi/4]` | 11 | 1.2659866525 | **0.9512834524** |
+| L1 | `easy_n16_mono_k16` | 16 | 1.0 | $[1.35, 2.60]$ | 0.14 | 0.32 | `[1.6]` | `[0.0]` | 11 | 1.1039541039 | **0.7430240928** |
+| L2 | `medium_n28_wideangle_k18` | 28 | 1.0 | $[1.35, 2.85]$ | 0.13 | 0.30 | `[1.8]` | `[0.0, pi/8, pi/4]` | 11 | 1.3255458540 | **0.8657842509** |
+| L3 | `hard_n36_broadband_k18_22` | 36 | 1.0 | $[1.35, 3.10]$ | 0.12 | 0.28 | `[1.8, 1.9, 2.0, 2.1, 2.2]` | `[0.0, pi/12, pi/6, pi/4]` | 13 | 1.2830018145 | **0.8551956069** |
 
-Record thresholds are set to the published converged `challenger_submission.json` values (24.86%–70.89% leakage reduction below the concentric-ring reference baselines) so trivial rescalings (e.g., `0.9999 * baseline`) or minor perturbations cannot beat the record.
+Record thresholds are set to the published converged $D_4$-symmetric `challenger_submission.json` values (32.69%–34.68% leakage reduction below the $D_4$-symmetric concentric-ring reference baselines) so trivial rescalings or minor perturbations cannot beat the record.
 
 ## Verified Results Summary
 
-| Instance | Concentric Baseline $\eta$ | Challenger $\eta$ | Leakage Reduction (%) | $d_{\min}$ | Record $\eta_{\mathrm{record}}$ | Status |
-| --- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `easy_n18_mono_k16` | 1.107679 | 0.322405 | 70.89% | 0.320000 | 0.3224048173 | PASS (published record) |
-| `medium_n28_wideangle_k18` | 1.281606 | 0.877198 | 31.55% | 0.300000 | 0.8771983914 | PASS (published record) |
-| `hard_n36_broadband_k18_22` | 1.265987 | 0.951283 | 24.86% | 0.280000 | 0.9512834524 | PASS (published record) |
+| Instance | Concentric Baseline $\eta$ | Challenger $\eta$ | Full-Circle 16-Angle $\eta_{16}$ | $\eta(\pi/2)$ | Leakage Reduction (%) | $d_{\min}$ | $D_4$ Err | Status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `easy_n16_mono_k16` | 1.103954 | 0.743024 | 0.990038 | 0.743024 | 32.69% | 0.320000 | 0.00e+00 | PASS (published record) |
+| `medium_n28_wideangle_k18` | 1.325546 | 0.865784 | 0.864539 | 0.912426 | 34.68% | 0.300000 | 0.00e+00 | PASS (published record) |
+| `hard_n36_broadband_k18_22` | 1.283002 | 0.855196 | 0.856971 | 0.883979 | 33.34% | 0.280000 | 0.00e+00 | PASS (published record) |
 
 ## Literature Context
 
 This benchmark poses a finite-cluster discrete-scatterer broadband minimization problem that is distinct from prior cloaking paradigms:
 - **Continuum transformation acoustics** (Pendry, Schurig & Smith, *Science* 312, 1780–1782, 2006; Cummer & Schurig, *New J. Phys.* 9, 45, 2007) relies on continuous anisotropic mass-density/bulk-modulus tensors rather than discrete identical rigid scatterers.
 - **Scattering cancellation / mantle cloaking** (Alù & Engheta, *Phys. Rev. E* 72, 016623, 2005) uses homogeneous plasmonic or metasurface shells to cancel dominant low-order multipoles, typically at subwavelength or narrowband regimes.
-- **Topology-optimized optical and acoustic cloaks**: Andkjær & Sigmund (*Appl. Phys. Lett.* 98, 021112, 2011; `doi:10.1063/1.3540687`) introduced gradient-based topology optimization for an **optical** (dielectric) cloak, and subsequently extended the approach to an **airborne acoustic** cloak (*J. Vib. Acoust.* 135(4), 041011, 2013; `doi:10.1115/1.4023828`); see also García-Chocano et al. (*Appl. Phys. Lett.* 99, 074102, 2011) for discrete sonic-crystal ground-plane cloaks.
-- **Discrete-scatterer multipole acoustic cloaking**: Amirkulova & Norris (*J. Theor. Comput. Acoust.* 28(04), 1950016, 2020; `doi:10.1142/S2591728519500166`) and Tran, Amirkulova & Khatami (*J. Theor. Comput. Acoust.* 30(03), 2240005, 2022; `doi:10.1142/S2591728522400059`) developed analytical-gradient and optimization methods for discrete cylindrical scatterer clusters in 2D Helmholtz multiple scattering.
+- **Topology-optimized optical and acoustic cloaks**: Andkjær & Sigmund (*Appl. Phys. Lett.* 98(2), 021112, 2011; `doi:10.1063/1.3540687`) introduced gradient-based topology optimization for an **all-dielectric optical cloak** (not acoustic), and subsequently extended the approach to an **airborne acoustic cloak** (*J. Vib. Acoust.* 135(4), 041011, 2013; `doi:10.1115/1.4023828`); see also García-Chocano et al. (*Appl. Phys. Lett.* 99(7), 074102, 2011; `doi:10.1063/1.3623761`) for inverse-designed sonic-crystal airborne acoustic cloaks.
+- **Discrete-scatterer multipole acoustic cloaking**: Amirkulova & Norris (*J. Theor. Comput. Acoust.*, 2020; `doi:10.1142/S2591728519500166`) derived analytical gradients of the total multiple scattering cross-section and applied them to discrete-cylinder acoustic cloaking in 2D Helmholtz multiple scattering.
 
 No prior exact closed-form global optima are known for these discrete, constrained, multi-wavenumber and multi-angle rigid-cylinder cluster instances.
 

@@ -29,16 +29,20 @@ def generate_concentric_baseline(instance: dict) -> np.ndarray:
     for n_rings in (2, 3):
         if n_rings == 2:
             radii_rings = [R_in + 0.25 * (R_out - R_in), R_in + 0.75 * (R_out - R_in)]
-            counts = [N // 2, N - N // 2]
+            c0 = 4 * (N // 8)
+            counts = [c0, N - c0]
         else:
             radii_rings = [
                 R_in + 0.16 * (R_out - R_in),
                 R_in + 0.50 * (R_out - R_in),
                 R_in + 0.84 * (R_out - R_in),
             ]
-            c0 = N // 3
-            c1 = N // 3
+            c0 = 4 * max(1, N // 12)
+            c1 = 4 * max(1, (N - c0) // 8)
             counts = [c0, c1, N - c0 - c1]
+
+        if any(c <= 0 or c % 4 != 0 for c in counts):
+            continue
 
         # Check radial spacing and intra-ring chord spacing
         if any(radii_rings[m + 1] - radii_rings[m] < d_min + 1e-6 for m in range(n_rings - 1)):

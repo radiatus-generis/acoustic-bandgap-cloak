@@ -1,39 +1,34 @@
-=== Optimizing easy_n18_mono_k16 (N=18, restarts=16) ===
-  [init] baseline eta = 1.1076792294
-  [restart 1/16 | 69.8s] new best eta = 0.3693293177 (min_pair=0.320000)
-  [restart 2/16 | 143.1s] new best eta = 0.3235594768 (min_pair=0.320000)
-  ... completed 4/16 restarts (267.4s)
-  [restart 7/16 | 551.3s] new best eta = 0.3224048173 (min_pair=0.320000)
-  ... completed 8/16 restarts (621.7s)
-  ... completed 12/16 restarts (959.6s)
-  ... completed 16/16 restarts (1243.3s)
-=== Optimizing medium_n28_wideangle_k18 (N=28, restarts=16) ===
-  [init] baseline eta = 1.2816064349
-  [restart 1/16 | 26.9s] new best eta = 1.1547109935 (min_pair=0.325386)
-  [restart 3/16 | 788.3s] new best eta = 0.9927486038 (min_pair=0.300000)
-  [restart 4/16 | 1296.9s] new best eta = 0.9268293787 (min_pair=0.300000)
-  ... completed 4/16 restarts (1296.9s)
-  ... completed 8/16 restarts (3255.2s)
-  [restart 12/16 | 4502.9s] new best eta = 0.8771983914 (min_pair=0.300000)
-  ... completed 12/16 restarts (4502.9s)
-  ... completed 16/16 restarts (6050.3s)
-=== Optimizing hard_n36_broadband_k18_22 (N=36, restarts=16) ===
-  [init] baseline eta = 1.2659866525
-  [restart 1/16 | 58.1s] new best eta = 1.0403703777 (min_pair=0.529702)
-  [restart 2/16 | 2178.8s] new best eta = 0.9793343243 (min_pair=0.280000)
-  [restart 3/16 | 4691.7s] new best eta = 0.9759152228 (min_pair=0.280000)
-  ... completed 4/16 restarts (8860.5s)
-  [restart 6/16 | 17894.4s] new best eta = 0.9711535880 (min_pair=0.280000)
-  ... completed 8/16 restarts (28032.6s)
-=== Skipping easy_n18_mono_k16 (already in challenger_submission.json) ===
-=== Skipping medium_n28_wideangle_k18 (already in challenger_submission.json) ===
-=== Optimizing hard_n36_broadband_k18_22 (N=36, restarts=8) ===
-  [init] baseline eta = 1.2659866525
-  [restart 1/8 | 57.4s] new best eta = 1.0403703777 (min_pair=0.529702)
-  [restart 2/8 | 2738.5s] new best eta = 0.9793343243 (min_pair=0.280000)
-  [restart 3/8 | 5215.3s] new best eta = 0.9759152228 (min_pair=0.280000)
-  ... completed 4/8 restarts (9288.3s)
-  [restart 7/8 | 20797.8s] new best eta = 0.9522579634 (min_pair=0.280000)
-  ... completed 8/8 restarts (26019.4s)
-  [polish | 27568.3s] polished eta = 0.9512834524 (min_pair=0.280000)
+=== Optimizing easy_n16_mono_k16 (N=16, restarts=8) ===
+  [init] baseline eta = 1.1039541039
+  [restart 1/8 (2,0,0) | 2.9s] new best eta = 1.0766238102 (min_pair=0.729367)
+  [restart 2/8 (1,1,1) | 22.0s] new best eta = 0.7430273007 (min_pair=0.320000)
+  ... completed 4/8 restarts (97.8s)
+  ... completed 8/8 restarts (183.3s)
+  [polish | 193.7s] polished eta = 0.7430240928 (min_pair=0.320000)
+=== Optimizing medium_n28_wideangle_k18 (N=28, restarts=8) ===
+  [init] baseline eta = 1.3255458540
+  [restart 1/8 (3,1,0) | 91.9s] new best eta = 1.0905143461 (min_pair=0.300000)
+  [restart 2/8 (3,0,1) | 155.3s] new best eta = 0.8658660826 (min_pair=0.300000)
+  ... completed 4/8 restarts (306.5s)
+  [restart 8/8 (2,1,2) | 849.9s] new best eta = 0.8657842509 (min_pair=0.300000)
+  ... completed 8/8 restarts (849.9s)
+=== Done ===
+=== Optimizing hard_n36_broadband_k18_22 (N=36, restarts=6) ===
+  [init] baseline eta = 1.2830016968
+  [restart 1/6 (4,1,0) | 701.8s] new best eta = 0.9794740768 (min_pair=0.280000)
+  [restart 2/6 (4,0,1) | 1618.3s] new best eta = 0.9305723659 (min_pair=0.280000)
+/home/demetriobelenky/openphysics-submissions/acoustic-bandgap-cloak/src/adjoint.py:46: RuntimeWarning: divide by zero encountered in divide
+  inv_r = 1.0 / r_off
+/home/demetriobelenky/openphysics-submissions/acoustic-bandgap-cloak/src/adjoint.py:76: RuntimeWarning: invalid value encountered in multiply
+  dg_dx_vals = k * hp_raw * c_phi - (1j * nu_vals[None, :] * inv_r) * h_raw * s_phi
+/home/demetriobelenky/openphysics-submissions/acoustic-bandgap-cloak/src/adjoint.py:77: RuntimeWarning: invalid value encountered in multiply
+  dg_dy_vals = k * hp_raw * s_phi + (1j * nu_vals[None, :] * inv_r) * h_raw * c_phi
+/home/demetriobelenky/openphysics-submissions/acoustic-bandgap-cloak/scripts/run_challenger.py:85: RuntimeWarning: divide by zero encountered in divide
+  coeff[mask] = -0.5 * weight * (viol[mask] ** 2) / dist[mask]
+/home/demetriobelenky/openphysics-submissions/acoustic-bandgap-cloak/scripts/run_challenger.py:86: RuntimeWarning: invalid value encountered in multiply
+  grad = np.sum(coeff[:, :, None] * diff, axis=1)
+  [restart 4/6 (3,1,2) | 3042.3s] new best eta = 0.8552084382 (min_pair=0.280000)
+  ... completed 4/6 restarts (3042.3s)
+  ... completed 6/6 restarts (5402.1s)
+  [polish | 5585.6s] polished eta = 0.8552071859 (min_pair=0.280000)
 === Done ===
